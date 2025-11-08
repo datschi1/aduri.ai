@@ -1,0 +1,76 @@
+import fetch from 'node-fetch';
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Only POST allowed' });
+  }
+
+  const { productDescription, tone, platform, language, productImageUrl } = req.body;
+
+  try {
+    let adCopy = '';
+    let imageUrl = '';
+    let analysis = '';
+
+    // ----- 1. Generate Ad Copy -----
+    const prompt = `You are a marketing assistant.
+Write a short, high-converting ${platform} ad for this product: ${productDescription}.
+Tone: ${tone}. Language: ${language}. Output only the ad copy text.`;
+
+    // Call OpenAI for MVP (English or Georgian)
+    const openAIResp = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${process.env.OPENAI_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4',
+        messages: [{ role: 'system', content: 'You are a marketing assistant.' }, { role: 'user', content: prompt }],
+        max_tokens: 200
+      })
+    });
+    const openAIData = await openAIResp.json();
+    adCopy = openAIData.choices[0].message.content;
+
+    // ----- 2. Generate Image -----
+    const imagePrompt = `Create a high-converting product ad image for: ${productDescription}.
+Style: modern e-commerce, clean background, isolated product.
+Optional product image: ${productImageUrl || ''}`;
+
+    const imageResp = await fetch('https://api.openai.com/v1/images/generations', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${process.env.OPENAI_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ prompt: imagePrompt, size: '1024x1024' })
+    });
+    const imageData = await imageResp.json();
+    imageUrl = imageData.data[0].url;
+
+    // ----- 3. Optional Analysis -----
+    const analysisPrompt = `Analyze this ad copy: "${adCopy}". Score clarity, tone, engagement 0-10. Short explanation.`;
+    const analysisResp = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${process.env.OPENAI_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4',
+        messages: [{ role: 'system', content: 'You are a marketing analyst.' }, { role: 'user', content: analysisPrompt }],
+        max_tokens: 150
+      })
+    });
+    const analysisData = await analysisResp.json();
+    analysis = analysisData.choices[0].message.content;
+
+    // Return results
+    return res.status(200).json({ adCopy, imageUrl, analysis });
+
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'Something went wrong', details: err.message });
+  }
+}
